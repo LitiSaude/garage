@@ -32,11 +32,11 @@ When the change touches what the app runs, also:
 
 ## Migrations
 
-None.
+`**/migrations/**`, `**/*.sql` and `**/schema.prisma`. The repository has none today.
 
 ## Merge
 
-The person who asked, once CI is green: no approval is needed. A pull request that touches a `migrations/` folder, a `.sql` file or a `schema.prisma` needs an approval from the engineers team first.
+The person who asked, once CI is green and every review thread is resolved: no approval is needed. A pull request with a migration needs an approval from the engineers team first.
 
 ## Deploy
 

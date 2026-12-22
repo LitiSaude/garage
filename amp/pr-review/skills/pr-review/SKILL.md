@@ -5,7 +5,7 @@ description: Review the changes in los.web, pygeia or ehr.api, fix what is wrong
 
 # Review, fix, open the PR
 
-The person who asked should receive a pull request that is ready to approve. You find the problems **and fix them**. A list of findings is not the result.
+The person who asked should receive a pull request that is ready to merge. You find the problems **and fix them**. A list of findings is not the result.
 
 Work on every repository this thread changed, one at a time. Before you start, read the file for each one, next to this one:
 
@@ -98,7 +98,7 @@ A person merges, on GitHub: "Merge" in the repository's file says who can. Never
 
 When every check that does not wait for a person is green and every review thread is answered, report as in step 9 and end your turn. Do not poll for the merge. Say:
 
-- that the pull request is ready to merge, with its link and who can merge it, and which review threads are still open;
+- that the pull request is ready to merge, with its link and who can merge it, and which review threads are still open: a person must resolve them before the merge;
 - which pull requests in other repositories must be in production before it, if any;
 - that you deploy it after the merge, unless it has a migration, and that the person should write here if you do not react to the merge.
 
