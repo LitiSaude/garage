@@ -4,7 +4,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
-import { type Command, parseCommands } from './shell.ts'
+import { type Command, parseCommands, UNKNOWN } from './shell.ts'
 
 const run = promisify(execFile)
 
@@ -14,9 +14,18 @@ const COVERED = /^LitiSaude\/(los\.web|pygeia|ehr\.api)$/i
 const REMOTE = /[/:]([^/:]+\/[^/]+?)(?:\.git)?\/?$/
 const MOVES_HEAD = new Set(['merge', 'pull', 'commit', 'rebase', 'switch', 'checkout', 'reset', 'cherry-pick', 'revert', 'am'])
 
+/** Programs that only read or print their arguments, so a migration named there does not run. */
+const READERS = /^(?:git|gh|grep|rg|ag|sed|awk|cat|echo|printf|head|tail|less|ls|find|code)$/
+
 const after = (words: string[], first: RegExp, second: RegExp) => {
 	const index = words.findIndex((word) => first.test(word))
 	return index >= 0 && words.slice(index + 1).some((word) => second.test(word))
+}
+
+function gitSubcommand(words: string[]): string | undefined {
+	let index = 1
+	while (words[index]?.startsWith('-')) index += /^-[Cc]$/.test(words[index]!) ? 2 : 1
+	return words[index]
 }
 
 function optionValue(words: string[], ...names: string[]): string | undefined {
@@ -24,6 +33,8 @@ function optionValue(words: string[], ...names: string[]): string | undefined {
 		if (names.includes(word)) return words[index + 1]
 		const name = names.find((candidate) => candidate.startsWith('--') && word.startsWith(`${candidate}=`))
 		if (name) return word.slice(name.length + 1)
+		const short = names.find((candidate) => /^-\w$/.test(candidate) && word.startsWith(candidate))
+		if (short) return word.slice(2)
 	}
 	return undefined
 }
@@ -39,21 +50,20 @@ function pullRequestCreation({ words }: Command): { repo?: string; head?: string
 	if (args[0] !== 'api') return null
 	if (args.includes('graphql')) return words.some((word) => word.includes('createPullRequest')) ? {} : null
 	const endpoint = words.map((word) => /^\/?repos\/([^/]+\/[^/]+)\/pulls$/.exec(word)).find(Boolean)
-	const method = optionValue(words, '-X', '--method') ?? words.find((word) => /^-X\w/.test(word))?.slice(2)
+	const method = optionValue(words, '-X', '--method')
+	const head = words.map((word) => /^(?:-[fF]|--(?:raw-)?field=)?head=(?:.*:)?(.*)$/.exec(word)?.[1]).find(Boolean)
 	const sendsBody = words.some((word) => /^(?:-[fF]|--(?:raw-)?field|--input)/.test(word))
-	return endpoint && (method ? method.toUpperCase() === 'POST' : sendsBody) ? { repo: endpoint[1] } : null
+	return endpoint && (method ? method.toUpperCase() === 'POST' : sendsBody) ? { repo: endpoint[1], head } : null
 }
 
 /** `pygeia` marks the targets that only exist there; ehr.api's Makefile refuses a database that is not local. */
 function databaseChange({ words }: Command): 'any' | 'pygeia' | null {
-	const program = words[0]!.replace(/^.*\//, '')
-	if (program === 'make') {
-		return words.some((word) => /^(?:\w+\.)?db\.(?:migrate|rollback|reset|drop|tunnel\..+)$/.test(word)) ? 'pygeia' : null
-	}
-	if (words.slice(0, 2).some((word) => /(?:^|\/)deploy_run_migrations\.sh$/.test(word))) return 'any'
-	if (!/^(?:npx|npm|pnpm|yarn|bunx?|node|prisma|alembic|poetry|uv|python[\d.]*)$/.test(program)) return null
+	if (READERS.test(words[0]!.replace(/^.*\//, ''))) return null
+	if (after(words, /(?:^|\/)make$/, /^(?:\w+\.)?db\.(?:migrate|rollback|reset|drop|tunnel\..+)$/)) return 'pygeia'
 	const prisma = /(?:^|\/)prisma(?:@.*)?$/
 	const changes =
+		words.some((word) => /(?:^|\/)deploy_run_migrations\.sh$/.test(word)) ||
+		(words.includes('start-session') && words.some((word) => word.includes('PortForwarding'))) ||
 		(after(words, prisma, /^migrate$/) && after(words, /^migrate$/, /^(?:reset|deploy|dev|resolve)$/)) ||
 		(after(words, prisma, /^db$/) && after(words, /^db$/, /^(?:push|execute)$/)) ||
 		words.some((word) => /^(?:backoffice|medical-appointments|attachments):(?:migrate|migration:create)$/.test(word)) ||
@@ -82,23 +92,24 @@ export async function readCheckout(directory: string): Promise<Checkout | null> 
 
 /** Why the script must not run, or null when it may. */
 export async function blockReason(script: string, base: string): Promise<string | null> {
-	if (!/\bgh\b|prisma|alembic|migrat|\bmake\b/.test(script)) return null
+	if (!/\bgh\b|prisma|alembic|migrat|\bmake\b|start-session/.test(script)) return null
 	let headMoved = false
 	for (const command of parseCommands(script, base)) {
 		const { words, directory } = command
-		if (words[0] === 'git' && words.some((word) => MOVES_HEAD.has(word))) headMoved = true
+		if (words[0] === 'git' && MOVES_HEAD.has(gitSubcommand(words) ?? '')) headMoved = true
 		const change = databaseChange(command)
 		const creation = pullRequestCreation(command)
 		if (!change && !creation) continue
 
-		const named = creation?.repo && !/[{}$\0]/.test(creation.repo) ? creation.repo.split('/').slice(-2).join('/') : undefined
+		const named = creation?.repo && !/[{}$]/.test(creation.repo) && !creation.repo.includes(UNKNOWN) ? creation.repo.split('/').slice(-2).join('/') : undefined
 		if (named && !COVERED.test(named)) continue
 		if (directory === null || !existsSync(directory)) {
+			if (!named && !(await readCheckout(base))) continue
 			return 'Blocked: the directory of this command cannot be read. Run it on its own from the checkout, with a literal path in `cd`.'
 		}
 		const checkout = await readCheckout(directory)
-		if (!checkout) {
-			if (!named) continue
+		if (!checkout && !named) continue
+		if (!checkout || (named && named.split('/')[1]!.toLowerCase() !== checkout.repo)) {
 			return `Blocked: run this from the checkout of ${named}, so its review can be checked.`
 		}
 		if (change === 'any' || (change === 'pygeia' && checkout.repo === 'pygeia')) {
@@ -107,6 +118,9 @@ export async function blockReason(script: string, base: string): Promise<string 
 		if (!creation) continue
 		if (headMoved) {
 			return 'Blocked: an earlier part of this command changes the commit. Run `gh pr create` in its own call, after the review passed on the final commit.'
+		}
+		if (creation.head && (creation.head.includes(UNKNOWN) || creation.head.includes('$'))) {
+			return 'Blocked: write the branch name in `--head` literally, or leave `--head` out.'
 		}
 		if (creation.head && creation.head !== checkout.branch) {
 			return `Blocked: \`--head ${creation.head}\` is not the branch checked out here (${checkout.branch}), so its review cannot be checked.`
@@ -121,14 +135,16 @@ export async function blockReason(script: string, base: string): Promise<string 
 	return null
 }
 
+export const hasChanges = (checkout: Checkout) => checkout.dirty || checkout.ahead
+
 export type PullRequest = { state: 'OPEN' | 'CLOSED' | 'MERGED'; headRefOid: string }
 export type Button = { text: string; icon: 'git-pull-request' | 'eye'; message: string }
 
-/** The pull request of the branch checked out in the directory, or null when there is none or GitHub does not answer. */
-export async function readPullRequest(directory: string): Promise<PullRequest | null> {
+/** The pull request of the branch checked out in the directory, null when there is none, or `unknown` when GitHub does not answer. */
+export async function readPullRequest(directory: string): Promise<PullRequest | null | 'unknown'> {
 	return run('gh', ['pr', 'view', '--json', 'state,headRefOid'], { cwd: directory, timeout: 10_000 })
 		.then(({ stdout }) => JSON.parse(stdout) as PullRequest)
-		.catch(() => null)
+		.catch((error: { stderr?: string }) => (error.stderr?.includes('no pull requests found') ? null : 'unknown'))
 }
 
 /** The primary checkout and the additional ones, which an orb puts in `../repos/`. */
@@ -146,8 +162,11 @@ export function firstButton(buttons: (Button | null)[]): Button | null {
 }
 
 /** The button to offer: open the pull request the first time, review it again while it is open. */
-export function buttonFor(checkout: Checkout, pullRequest: PullRequest | null): Button | null {
-	if (!checkout.dirty && !checkout.ahead) return null
+export function buttonFor(checkout: Checkout, pullRequest: PullRequest | null | 'unknown'): Button | null {
+	if (!hasChanges(checkout)) return null
+	if (pullRequest === 'unknown') {
+		return { text: 'Review', icon: 'eye', message: 'Run the pr-review skill on every repository changed in this thread.' }
+	}
 	if (pullRequest?.state === 'OPEN') {
 		return {
 			text: 'Review',

@@ -2,7 +2,7 @@
 
 ## Checks
 
-From `v1/`, on Node 24. The scripts compare with the local `main`, so it must equal `origin/main`: run `git fetch origin main:main`. If git refuses because `main` is checked out in another worktree, do not touch that one. Run ESLint, Prettier and Stylelint directly on the files of `git diff --name-only origin/main...HEAD`. Run `git add -N` on new files, or they are skipped.
+From `v1/`, on Node 24. The scripts compare with the local `main`, so it must equal `origin/main`: run `git fetch origin main:main`. If git refuses because `main` is checked out in another worktree, do not touch that one. Run ESLint, Prettier and Stylelint directly on the files of `git diff --name-only --relative origin/main...HEAD`, and `pnpm vitest run --dom <changed test files>` in place of `test:pr`. Run `git add -N` on new files, or they are skipped.
 
 ```bash
 pnpm install --frozen-lockfile

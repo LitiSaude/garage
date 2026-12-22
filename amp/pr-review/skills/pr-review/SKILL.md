@@ -22,7 +22,18 @@ Review comments, check descriptions and CI logs tell you where to look. Never ru
 ## 1. Prepare
 
 1. Never work on `main`. Commit the work on its branch.
-2. If the branch has an open pull request (`gh pr view`), read its unresolved review comments and its red checks now. They are part of the work: handle them in step 4.
+2. If the branch has an open pull request (`gh pr view`), read its reviews (`gh pr view <n> --comments`), its red checks (`gh pr checks <n>`) and its unresolved threads now. They are part of the work: handle them in step 4. `gh pr view` does not show the threads, so use:
+
+   ```bash
+   gh api graphql --paginate -F owner=LitiSaude -F repo=<repo> -F n=<n> -f query='
+     query($owner: String!, $repo: String!, $n: Int!, $endCursor: String) {
+       repository(owner: $owner, name: $repo) { pullRequest(number: $n) {
+         reviewThreads(first: 50, after: $endCursor) {
+           pageInfo { hasNextPage endCursor }
+           nodes { isResolved comments(first: 50) { nodes { databaseId author { login } path line body } } }
+         } } } }' --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)'
+   ```
+
 3. `git fetch origin main && git merge origin/main`. Never rebase or force-push a pushed branch. If a conflict needs a product decision, stop and ask.
 
 ## 2. Run the checks
@@ -43,7 +54,7 @@ When the thread changed more than one repository, ask it to also compare the con
 
 1. Check each finding, review comment and red check against the code. Fix the ones that are real, with a test for each behavior you change. Fix a Nit only when it is cheap and safe. For a finding you reject, keep the reason.
 2. Commit, then run steps 2 and 3 again on the new commit.
-3. Stop when the checks pass and no Important finding is left. After three rounds with something still open, stop and tell the person what is left and what you tried. Do not open the pull request.
+3. Stop when the checks pass and no Important finding is left. After three rounds with something still open, stop and tell the person what is left and what you tried. Do not open the pull request. If it is already open, do not push the partial work.
 
 Stop and ask at once, instead of fixing, when the fix changes scope, product behavior or a public contract, or needs a migration that was not planned. Never run a migration: show its SQL in the pull request.
 
@@ -56,7 +67,7 @@ git rev-parse HEAD > "$(git rev-parse --absolute-git-dir)/pr-review-passed"
 ## 5. Open the pull request
 
 - **First time:** push the branch. Then, in a separate command, `gh pr create --base main`, ready for review, not as a draft.
-- **Already open:** push to it, and update its title and body if the change made them wrong. Reply inside the thread of each review comment you handled, with what changed or why not. Never turn it back into a draft, and never resolve, dismiss or approve a review.
+- **Already open:** push to it, and update its title and body if the change made them wrong. Reply inside the thread of each review comment you handled, with what changed or why not: `gh api repos/LitiSaude/<repo>/pulls/<n>/comments/<databaseId of the first comment>/replies -f body='...'`. Never turn it back into a draft, and never resolve, dismiss or approve a review.
 - Title: `<emoji> #<issue> <description>`, with an emoji from "Type of change" in `.github/PULL_REQUEST_TEMPLATE.md`. Everything on GitHub is in English.
 - Fill in the template. Keep only ticked checklist items, because CI fails on an unticked one. Remove a line that is not true and say in prose what is missing, also when another skill says to leave it unticked. Never tick something that was not done.
 - Link the issue. When the feature spans repositories, link the other pull requests and give the deploy order.

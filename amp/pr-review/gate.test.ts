@@ -46,6 +46,15 @@ test('splits a script into commands with their directories', () => {
 	assert.deepEqual(parse('bash -lc "cd /t && ls"'), [['ls', '/t']])
 })
 
+test('reads quoting, arithmetic and heredocs the way a shell does', () => {
+	const parse = (script: string) => parseCommands(script, '/x').map(({ words }) => words.join(' '))
+	assert.deepEqual(parse("echo $'don\\'t'\nls 'x'"), ["echo don't", 'ls x'])
+	assert.deepEqual(parse('((x = 1 << 2))\nls'), ['ls'])
+	assert.deepEqual(parse('cat << EOF\nls'), ['cat', 'ls'])
+	assert.deepEqual(parse("bash <<'EOF'\nls\nEOF\npwd"), ['bash', 'ls', 'EOF', 'pwd'])
+	assert.deepEqual(parse("cat <<'EOF' | sh\nls\nEOF"), ['cat', 'sh', 'ls', 'EOF'])
+})
+
 test('blocks every ordinary way to open a pull request on an unreviewed commit', () =>
 	expectAll([
 		'gh pr create --title "x"',
@@ -54,6 +63,9 @@ test('blocks every ordinary way to open a pull request on an unreviewed commit',
 		'env -u GITHUB_TOKEN gh pr create',
 		'GH_TOKEN=x gh pr create',
 		'timeout 60 gh pr create',
+		'timeout --signal KILL 60 gh pr create',
+		'/usr/bin/env gh pr create',
+		'time -p gh pr create',
 		'time gh pr create',
 		'if ! gh pr create; then echo no; fi',
 		'{ gh pr create; }',
@@ -90,15 +102,29 @@ test('allows commands that only mention it or only read', () =>
 test('allows the reviewed commit only, on its own branch and in its own call', async () => {
 	for (const { directory, git, pass } of [checkout('LitiSaude/los.web'), checkout('LitiSaude/pygeia'), checkout('LitiSaude/ehr.api')]) {
 		pass()
-		await expectAll(['gh pr create', 'git push -u origin HEAD && gh pr create', 'gh pr create --head feat/x', 'gh pr create -H LitiSaude:feat/x'], directory, null)
-		await expectAll(['git merge origin/main && gh pr create', 'git commit --allow-empty -m x; gh pr create'], directory, /changes the commit/)
-		await expectAll(['gh pr create --head feat/other', 'gh pr create --head=feat/other'], directory, /not the branch checked out/)
+		await expectAll(['gh pr create', 'git push -u origin HEAD && gh pr create', 'git log --grep commit && gh pr create', 'git branch -r --list merge; gh pr create', 'gh pr create --head feat/x', 'gh pr create -H LitiSaude:feat/x'], directory, null)
+		await expectAll(['git merge origin/main && gh pr create', 'git -C . -c a=b merge x && gh pr create', 'git commit --allow-empty -m x; gh pr create'], directory, /changes the commit/)
+		await expectAll(['gh pr create --head feat/other', 'gh pr create --head=feat/other', 'gh pr create -Hfeat/other'], directory, /not the branch checked out/)
+		await expectAll(['gh pr create --head "$(git branch --show-current)"', 'gh pr create --head $BRANCH'], directory, /literally/)
+		await expectAll(['cd "$(git rev-parse --show-toplevel)" && gh pr create'], directory, null)
 		writeFileSync(join(directory, 'new.ts'), '')
 		await expectAll(['gh pr create'], directory, /uncommitted changes/)
 		git('add', '-A')
 		git('commit', '-q', '-m', 'two')
 		await expectAll(['gh pr create'], directory, /has not passed the review/)
 	}
+})
+
+test('a review in one repository does not cover another', async () => {
+	const { directory, pass } = checkout('LitiSaude/los.web')
+	pass()
+	await expectAll([
+		'gh pr create -R LitiSaude/pygeia --head feat/x',
+		'gh pr create -RLitiSaude/pygeia',
+		'gh api repos/LitiSaude/pygeia/pulls -f head=feat/x -f base=main',
+	], directory, /from the checkout of LitiSaude\/pygeia/)
+	await expectAll(['gh api repos/LitiSaude/los.web/pulls -f head=feat/other -f base=main'], directory, /not the branch checked out/)
+	await expectAll(['gh pr create -R LitiSaude/los.web', 'gh api repos/LitiSaude/los.web/pulls -f head=LitiSaude:feat/x'], directory, null)
 })
 
 test('reads the marker of a linked worktree, not of the main checkout', async () => {
@@ -117,7 +143,7 @@ test('blocks when the directory cannot be known', async () => {
 })
 
 test('leaves other repositories alone', async () => {
-	await expectAll(['gh pr create', 'poetry run alembic upgrade head', 'npx prisma migrate deploy', 'make db.migrate'], other.directory, null)
+	await expectAll(['gh pr create', 'poetry run alembic upgrade head', 'npx prisma migrate deploy', 'make db.migrate', 'cd "$DIR" && gh pr create'], other.directory, null)
 	assert.equal(await readCheckout(tmpdir()), null)
 })
 
@@ -134,6 +160,7 @@ test('blocks migrations and tunnels in pygeia', () =>
 		'(cd care_queue && make db.migrate)',
 		'make db.tunnel.production.commerce&',
 		'bash care_queue/private/scripts/cicd/deploy_run_migrations.sh',
+		'aws ssm start-session --target i-1 --document-name AWS-StartPortForwardingSessionToRemoteHost',
 	], pygeia.directory, /never runs a migration/))
 
 test('blocks migrations in ehr.api', () =>
@@ -148,6 +175,11 @@ test('blocks migrations in ehr.api', () =>
 		'npx prisma --config prisma/backoffice/prisma.config.ts migrate deploy',
 		"# don't use the shared db\nnpx prisma migrate deploy --config 'x'",
 		'npx prisma db push',
+		'nvm exec 26 npx prisma migrate deploy',
+		'dotenv -e .env.staging -- npx prisma migrate deploy',
+		'docker compose run --rm api npx prisma migrate deploy',
+		'time -p npx prisma migrate deploy',
+		"bash <<'EOF'\nnpx prisma migrate deploy\nEOF",
 		'npm run backoffice:migrate; echo $?',
 		'npm run -s backoffice:migrate && cd ..',
 		'npm --prefix . run "backoffice:migrate"',
@@ -193,6 +225,7 @@ test('offers to open the pull request once, and to review it while it is open', 
 	assert.equal(buttonFor({ ...state, passed: true }, { state: 'OPEN', headRefOid: 'a' })?.text, 'Review')
 	assert.equal(buttonFor(state, { state: 'MERGED', headRefOid: 'a' }), null)
 	assert.equal(buttonFor({ ...state, ahead: false }, { state: 'OPEN', headRefOid: 'a' }), null)
+	assert.equal(buttonFor(state, 'unknown')?.text, 'Review')
 	const open = buttonFor(state, null)
 	const review = buttonFor(state, { state: 'OPEN', headRefOid: 'a' })
 	assert.equal(firstButton([null, review, open]), open)

@@ -1,6 +1,6 @@
 import type { PluginAPI, PluginThread, QuickAction } from '@ampcode/plugin'
 
-import { blockReason, buttonFor, firstButton, readCheckouts, readPullRequest } from './gate.ts'
+import { blockReason, buttonFor, firstButton, hasChanges, readCheckouts, readPullRequest } from './gate.ts'
 
 export default async function (amp: PluginAPI) {
 	const root = () =>
@@ -8,7 +8,7 @@ export default async function (amp: PluginAPI) {
 	const buttons = new Map<string, QuickAction>()
 
 	async function refreshButton(thread: PluginThread) {
-		const checkouts = await readCheckouts(root())
+		const checkouts = (await readCheckouts(root())).filter(({ checkout }) => hasChanges(checkout))
 		const button = firstButton(
 			await Promise.all(checkouts.map(async ({ checkout, directory }) => buttonFor(checkout, await readPullRequest(directory)))),
 		)
