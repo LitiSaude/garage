@@ -2,7 +2,7 @@
 
 ## Checks
 
-From `v1/`, on Node 24. The scripts compare with the local `main`, so run `git fetch origin main:main` first. Run `git add -N` on new files, or they are skipped.
+From `v1/`, on Node 24. The scripts compare with the local `main`, so it must equal `origin/main`: run `git fetch origin main:main`. If git refuses because `main` is checked out in another worktree, do not touch that one. Run ESLint, Prettier and Stylelint directly on the files of `git diff --name-only origin/main...HEAD`. Run `git add -N` on new files, or they are skipped.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -11,7 +11,7 @@ pnpm run ci:typecheck
 pnpm run ci:lint:style
 pnpm run ci:lint:js --fix
 pnpm run ci:lint:prettier --write
-pnpm test:pr                                                 # only the test files that changed
+pnpm test:pr                                                 # only when a test file changed; otherwise it runs the whole suite
 pnpm vitest related --run --dom <changed source files>       # the tests your change reaches
 for s in ../private/scripts/cicd/code_review_*.sh; do bash "$s" || echo "FAILED $s"; done
 ```
@@ -20,7 +20,7 @@ When the change touches what the app runs, also:
 
 1. Follow the `verify` skill: `pnpm verify:smoke`, then exercise the change itself.
 2. Open the changed screen at **1366, 1280, 1093, 1024 and 768px**. At each width, read from the page that no text is cut or hidden, nothing overlaps and nothing overflows. Do it in every state the change affects: normal, empty, loading, failed save, long content.
-3. Follow the `evidence` skill. If publishing fails, say so in the pull request.
+3. Collect the evidence with the `evidence` skill. Publish it once the pull request exists, because it needs the number. If publishing fails, say so in the pull request.
 
 ## Look for
 

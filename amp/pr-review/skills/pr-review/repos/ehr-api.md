@@ -9,11 +9,13 @@ npm ci
 npm run generate
 npm run typecheck
 npm run compile
+! grep -rnE --include='*.js' --exclude-dir=generated '(require|import)\("@(modules|config|infrastructure|test)/|(require|import)\("@prisma/(medical-appointments|attachments|backoffice)"' dist
 npx oxlint <changed files>            # CI does not run lint, so this is the only check
 npx prettier --check <changed files>
 npm run test:ci
 ```
 
+- The `grep` finds path aliases the build could not resolve. They fail only when the service starts, and CI rejects them.
 - CI runs only the specs listed in `test/unit-tests.ts`. Add every new spec there.
 - Run one spec with `npm test -- <path>`. A bare `npx jest` runs stale output.
 

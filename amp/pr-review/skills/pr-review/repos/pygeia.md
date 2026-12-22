@@ -10,8 +10,8 @@ poetry run pytest <test files, by name>  # the ones your change touches or reach
 make check.agentic                       # the agentic judge
 ```
 
-- The local agentic judge needs a Claude Code login. If it cannot run here, say so, and read the `Agentic Standards Enforcement` jobs in CI instead.
-- `git push` runs the same gates and can take minutes: allow ten. Never use `--no-verify` or `SKIP`. If the judge blocks the push only because it cannot log in, stop and tell the person.
+- **Check this first.** The agentic judge needs a Claude Code login and the Langfuse keys (`bash private/scripts/cicd/check_langfuse_env.sh`). When the git hooks are installed (`pre-push` exists in `git rev-parse --git-path hooks`), a missing one blocks the commit or the push: tell the person before you start the review. When they are not installed, run `make check` yourself, push, and read the `Agentic Standards Enforcement` jobs in CI.
+- With hooks, `git push` runs the same gates and can take minutes: allow ten. Never use `--no-verify` or `SKIP`.
 - After the push, check that `git rev-parse --abbrev-ref HEAD` is still the branch and `git sparse-checkout list` is empty.
 
 CodeRabbit reviews here. Answer each of its threads inside the thread, starting with `@coderabbitai`: fix what is right, explain what is not. Let it resolve its own threads.
