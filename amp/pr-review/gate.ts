@@ -58,7 +58,7 @@ function pullRequestCreation({ words }: Command): { repo?: string; head?: string
 
 type Decision = { reason: string; repo?: string }
 
-const PERSON_MERGES = 'Blocked: a person from the engineers team merges, and turns auto-merge on. Report that the pull request is ready and leave the merge to them.'
+const PERSON_MERGES = 'Blocked: a person merges, and turns auto-merge on. Report that the pull request is ready and leave the merge to them.'
 const PERSON_APPROVES = 'Blocked: the agent never approves a pull request. Leave the review to a person.'
 
 /** The `gh` call that decides on a pull request in the place of a person: merging, turning auto-merge on, or approving. */

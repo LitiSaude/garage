@@ -5,7 +5,7 @@ description: Review the changes in los.web, pygeia or ehr.api, fix what is wrong
 
 # Review, fix, open the PR
 
-The person who asked should receive a pull request that is ready to approve. You find the problems **and fix them**. A list of findings is not the result.
+The person who asked should receive a pull request that is ready to merge. You find the problems **and fix them**. A list of findings is not the result.
 
 Work on every repository this thread changed, one at a time. Before you start, read the file for each one, next to this one:
 
@@ -94,17 +94,17 @@ For a red check:
 
 ## 7. Hand over the merge
 
-A person from the engineers team merges. Never merge, never turn auto-merge on, never approve a pull request, and never push to `main`: the gate blocks all of them.
+A person merges, on GitHub: "Merge" in the repository's file says who can. Never merge, never turn auto-merge on, never approve a pull request, and never push to `main`: the gate blocks all of them.
 
 When every check that does not wait for a person is green and every review thread is answered, report as in step 9 and end your turn. Do not poll for the merge. Say:
 
-- that the pull request is ready for an engineer to merge, and which review threads are still open;
+- that the pull request is ready to merge, with its link and who can merge it, and which review threads are still open: a person must resolve them before the merge;
 - which pull requests in other repositories must be in production before it, if any;
 - that you deploy it after the merge, unless it has a migration, and that the person should write here if you do not react to the merge.
 
 ## 8. Deploy after the merge
 
-Do this when you learn that a pull request that this thread opened or pushed to was merged. For one that it only reviewed, ask first. The engineer's merge is the go-ahead for its deploy, unless the repository's file says to ask.
+Do this when you learn that a pull request that this thread opened or pushed to was merged. For one that it only reviewed, ask first. That merge is the go-ahead for its deploy, unless the repository's file says to ask.
 
 **You never deploy a pull request with a migration**, neither its migration nor its services. Say that it is merged and that the migration and the deploy wait for a person.
 

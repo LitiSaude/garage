@@ -141,7 +141,7 @@ test('leaves the merge and the approval to a person, also on a reviewed commit',
 			'gh api repos/LitiSaude/los.web/merges -f base=main -f head=feat/x',
 			"gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
 			"gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }'",
-		], directory, /a person from the engineers team merges/)
+		], directory, /a person merges/)
 		await expectAll([
 			'gh pr review 12 --approve',
 			'gh pr review -a 12',
@@ -164,7 +164,7 @@ test('leaves the merge and the approval to a person, also on a reviewed commit',
 			'git commit -m "gh pr merge 12"',
 		], directory, null)
 	}
-	await expectAll(['gh pr merge https://github.com/LitiSaude/pygeia/pull/12 --merge', 'gh pr merge 12 -R LitiSaude/los.web'], other.directory, /a person from the engineers team merges/)
+	await expectAll(['gh pr merge https://github.com/LitiSaude/pygeia/pull/12 --merge', 'gh pr merge 12 -R LitiSaude/los.web'], other.directory, /a person merges/)
 	await expectAll(['gh pr merge 12 --merge'], other.directory, null)
 })
 
