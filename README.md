@@ -91,6 +91,7 @@ skills/           # Skill definitions (user-facing commands, one SKILL.md per di
 agents/           # 3 directly-invokable named subagents (feature-executor, advisor,
                    # bar-judge)
 skills/review/reviewers/  # 7 reviewer prompt fragments the review skill fans out
+amp/              # Plugins for the Amp coding agent, installed separately (see each README)
 .claude-plugin/   # Plugin metadata and marketplace config
 ```
 
