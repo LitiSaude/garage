@@ -56,6 +56,44 @@ function pullRequestCreation({ words }: Command): { repo?: string; head?: string
 	return endpoint && (method ? method.toUpperCase() === 'POST' : sendsBody) ? { repo: endpoint[1], head } : null
 }
 
+type Decision = { reason: string; repo?: string }
+
+const PERSON_MERGES = 'Blocked: a person from the engineers team merges, and turns auto-merge on. Report that the pull request is ready and leave the merge to them.'
+const PERSON_APPROVES = 'Blocked: the agent never approves a pull request. Leave the review to a person.'
+
+/** The `gh` call that decides on a pull request in the place of a person: merging, turning auto-merge on, or approving. */
+function pullRequestDecision({ words }: Command): Decision | null {
+	if (!/(?:^|\/)gh$/.test(words[0]!) || words.includes('--help') || words.includes('-h')) return null
+	const named = optionValue(words, '-R', '--repo')
+	const args = words.slice(1).filter((word, index, all) => !word.startsWith('-') && !['-R', '--repo'].includes(all[index - 1] ?? ''))
+	if (args[0] === 'pr') {
+		const repo = named ?? words.map((word) => /github\.com\/([^/]+\/[^/]+)\/pull\/\d+/.exec(word)?.[1]).find(Boolean)
+		if (args[1] === 'merge' && !words.includes('--disable-auto')) return { reason: PERSON_MERGES, repo }
+		if (args[1] === 'review' && words.some((word) => /^(?:--approve|-a)$/.test(word))) return { reason: PERSON_APPROVES, repo }
+		return null
+	}
+	if (args[0] !== 'api') return null
+	const approves = words.some((word) => /\bAPPROVE\b/.test(word))
+	if (args.includes('graphql')) {
+		if (words.some((word) => /\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch)\s*\(/.test(word))) return { reason: PERSON_MERGES }
+		return approves && words.some((word) => /\b(?:add|submit)PullRequestReview\s*\(/.test(word)) ? { reason: PERSON_APPROVES } : null
+	}
+	const endpoint = words.map((word) => /^(?:https:\/\/api\.github\.com)?\/?repos\/([^/]+\/[^/]+)\/(pulls\/[^/]+\/merge|merges|pulls\/[^/]+\/reviews.*?)(?:\?.*)?$/.exec(word)).find(Boolean)
+	if (!endpoint) return null
+	const [, repo, path] = endpoint
+	const method = optionValue(words, '-X', '--method')?.toUpperCase()
+	if (path!.includes('/reviews')) return approves ? { reason: PERSON_APPROVES, repo } : null
+	return method === 'PUT' || (path === 'merges' && method !== 'GET') ? { reason: PERSON_MERGES, repo } : null
+}
+
+/** Whether a `git push` updates `main`, by name or because `main` is checked out. */
+function pushesMain({ words }: Command, branch: string): boolean {
+	if (!/(?:^|\/)git$/.test(words[0]!) || gitSubcommand(words) !== 'push') return false
+	const args = words.slice(words.indexOf('push') + 1).filter((word) => !word.startsWith('-'))
+	const targets = args.slice(1).map((ref) => ref.replace(/^\+/, '').replace(/^.*:/, '').replace(/^refs\/heads\//, ''))
+	return targets.length === 0 ? branch === 'main' : targets.some((target) => target === 'main' || (branch === 'main' && (target === 'HEAD' || target === '@')))
+}
+
 /** `pygeia` marks the targets that only exist there; ehr.api's Makefile refuses a database that is not local. */
 function databaseChange({ words }: Command): 'any' | 'pygeia' | null {
 	if (READERS.test(words[0]!.replace(/^.*\//, ''))) return null
@@ -92,23 +130,31 @@ export async function readCheckout(directory: string): Promise<Checkout | null> 
 
 /** Why the script must not run, or null when it may. */
 export async function blockReason(script: string, base: string): Promise<string | null> {
-	if (!/\bgh\b|prisma|alembic|migrat|\bmake\b|start-session/.test(script)) return null
+	if (!/\bgh\b|prisma|alembic|migrat|\bmake\b|start-session|\bpush\b/.test(script)) return null
 	let headMoved = false
 	for (const command of parseCommands(script, base)) {
 		const { words, directory } = command
 		if (words[0] === 'git' && MOVES_HEAD.has(gitSubcommand(words) ?? '')) headMoved = true
 		const change = databaseChange(command)
 		const creation = pullRequestCreation(command)
-		if (!change && !creation) continue
+		const decision = pullRequestDecision(command)
+		if (directory !== null && existsSync(directory) && gitSubcommand(words) === 'push') {
+			const checkout = await readCheckout(directory)
+			if (checkout && pushesMain(command, checkout.branch)) return 'Blocked: never push to `main`. Push the branch and open a pull request.'
+		}
+		if (!change && !creation && !decision) continue
 
-		const named = creation?.repo && !/[{}$]/.test(creation.repo) && !creation.repo.includes(UNKNOWN) ? creation.repo.split('/').slice(-2).join('/') : undefined
+		const repo = creation?.repo ?? decision?.repo
+		const named = repo && !/[{}$]/.test(repo) && !repo.includes(UNKNOWN) ? repo.split('/').slice(-2).join('/') : undefined
 		if (named && !COVERED.test(named)) continue
+		if (decision && named) return decision.reason
 		if (directory === null || !existsSync(directory)) {
 			if (!named && !(await readCheckout(base))) continue
 			return 'Blocked: the directory of this command cannot be read. Run it on its own from the checkout, with a literal path in `cd`.'
 		}
 		const checkout = await readCheckout(directory)
 		if (!checkout && !named) continue
+		if (decision) return decision.reason
 		if (!checkout || (named && named.split('/')[1]!.toLowerCase() !== checkout.repo)) {
 			return `Blocked: run this from the checkout of ${named}, so its review can be checked.`
 		}

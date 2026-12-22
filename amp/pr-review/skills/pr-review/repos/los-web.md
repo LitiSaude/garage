@@ -29,3 +29,13 @@ When the change touches what the app runs, also:
 - A failed save the user does not see.
 - What a removed feature flag or component leaves behind: locale keys, tests, comments, props nobody passes.
 - An error state or a "not saved" message that overlaps a badge or a button.
+
+## Migrations
+
+None.
+
+## Deploy
+
+- Service in bilu: `los`. Paths: the whole repository.
+- Tests: `Lint V1`, `Test V1`, `Code Review`.
+- Approvals: `Deploy approval - staging`, `Deploy approval - production`. Jobs: `Deploy - staging`, `Deploy - production`.
