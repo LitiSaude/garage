@@ -127,6 +127,62 @@ test('a review in one repository does not cover another', async () => {
 	await expectAll(['gh pr create -R LitiSaude/los.web', 'gh api repos/LitiSaude/los.web/pulls -f head=LitiSaude:feat/x'], directory, null)
 })
 
+test('leaves the merge and the approval to a person, also on a reviewed commit', async () => {
+	for (const { directory, pass } of [checkout('LitiSaude/los.web'), checkout('LitiSaude/pygeia'), checkout('LitiSaude/ehr.api')]) {
+		pass()
+		await expectAll([
+			'gh pr merge 12 --merge',
+			'gh pr merge 12 --auto --merge',
+			'gh pr merge',
+			'unset GITHUB_TOKEN; gh pr merge 12 --merge --admin',
+			'gh pr checks 12 && gh pr merge 12 --merge',
+			'gh api -X PUT repos/LitiSaude/los.web/pulls/12/merge',
+			'gh api --method=PUT "https://api.github.com/repos/LitiSaude/pygeia/pulls/12/merge?merge_method=merge"',
+			'gh api repos/LitiSaude/los.web/merges -f base=main -f head=feat/x',
+			"gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
+			"gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }'",
+		], directory, /a person from the engineers team merges/)
+		await expectAll([
+			'gh pr review 12 --approve',
+			'gh pr review -a 12',
+			'gh pr review 12 --approve=true',
+			'gh pr review 12 -ab ok',
+			'gh api repos/LitiSaude/ehr.api/pulls/12/reviews -f event=APPROVE',
+			'gh api graphql -f query=\'mutation { addPullRequestReview(input: {event: APPROVE}) { clientMutationId } }\'',
+		], directory, /never approves/)
+		await expectAll([
+			'gh pr merge 12 --disable-auto',
+			'gh pr merge --help',
+			'gh pr merge 12 -R LitiSaude/garage --merge',
+			'gh pr merge https://github.com/LitiSaude/garage/pull/12 --merge',
+			'gh api repos/LitiSaude/los.web/pulls/12/merge',
+			'gh api repos/LitiSaude/los.web/pulls/12/reviews',
+			'gh pr review 12 --comment -b "ok"',
+			'gh api repos/LitiSaude/los.web/pulls/12/reviews -f event=COMMENT -f body="I cannot APPROVE this"',
+			'gh pr view 12 --json state,mergeCommit',
+			'gh pr edit 12 --add-reviewer mayconsoligo,log4b',
+			'git commit -m "gh pr merge 12"',
+		], directory, null)
+	}
+	await expectAll(['gh pr merge https://github.com/LitiSaude/pygeia/pull/12 --merge', 'gh pr merge 12 -R LitiSaude/los.web'], other.directory, /a person from the engineers team merges/)
+	await expectAll(['gh pr merge 12 --merge'], other.directory, null)
+})
+
+test('blocks a push to main', async () => {
+	const { directory, git } = checkout('LitiSaude/los.web')
+	await expectAll(['git push origin HEAD:main', 'git push origin main', 'git push origin +feat/x:refs/heads/main', 'git -C . push origin main'], directory, /never push to `main`/)
+	await expectAll(['git push', 'git push -u origin HEAD', 'git push origin feat/x', 'git push origin main:feat/x', 'git fetch origin main:main'], directory, null)
+	git('checkout', '-q', '-b', 'main')
+	await expectAll(['git push', 'git push origin HEAD', 'git push -u origin HEAD'], directory, /never push to `main`/)
+	await expectAll(['git push --tags', 'git push --dry-run', 'cd "$WT" && git push -u origin HEAD'], directory, null)
+	await expectAll(['git checkout -b feat/y && git push -u origin HEAD', 'git switch -c feat/y && git commit -m x && git push', 'git checkout feat/x && git push'], directory, null)
+	await expectAll(['cd "$WT" && git push origin main', 'nice git push origin main', 'git push --all origin', `git -C ${pygeia.directory} push origin main`], directory, /never push to `main`/)
+	await expectAll([`git -C ${pygeia.directory} push`, `cd ${pygeia.directory} && git push`], directory, null)
+	await expectAll([`git -C ${directory} push`, `git -C ${directory} push origin HEAD`, 'git switch main && git push'], pygeia.directory, /never push to `main`/)
+	await expectAll([`git -C ${directory} push`], other.directory, /never push to `main`/)
+	await expectAll(['git push origin main'], other.directory, null)
+})
+
 test('reads the marker of a linked worktree, not of the main checkout', async () => {
 	const main = checkout('LitiSaude/los.web')
 	main.pass()

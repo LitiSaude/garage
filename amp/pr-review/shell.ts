@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 /** One simple command, with the directory it runs in, or null when only a shell could tell. */
 export type Command = { words: string[]; directory: string | null }
 
-const KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{', 'time', 'command', 'exec', 'nohup'])
+const KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{', 'time', 'command', 'exec', 'nohup', 'nice'])
 const ASSIGNMENT = /^\w+\+?=/
 /** Stands for text only a shell can expand. */
 export const UNKNOWN = '\0'

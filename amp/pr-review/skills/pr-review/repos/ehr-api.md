@@ -25,3 +25,14 @@ npm run test:ci
 - A Prisma migration that ships with other code, drops or rewrites data, has no short `lock_timeout`, or edits one already on `main` (`.claude/rules/prisma.md`).
 - An attachment delete that removes the database row before the S3 object.
 - An upstream error (HubSpot, Vindi, Omie) that is swallowed or returned to the client as it came.
+
+## Migrations
+
+`prisma/*/migrations/**`.
+
+## Deploy
+
+- **Ask first:** a deploy takes the API down for about two minutes. Say so and get the person's ok before the production approval.
+- Service in bilu: `ehr`. Paths: the whole repository.
+- Tests: `Unit tests`.
+- Approvals: `Staging - Deploy approval`, `Production - Deploy approval`. Jobs: `Staging - Deploy`, `Production - Deploy`.
