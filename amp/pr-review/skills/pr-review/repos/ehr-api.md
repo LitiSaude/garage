@@ -30,6 +30,10 @@ npm run test:ci
 
 `prisma/*/migrations/**`.
 
+## Merge
+
+Someone from the engineers team.
+
 ## Deploy
 
 - **Ask first:** a deploy takes the API down for about two minutes. Say so and get the person's ok before the production approval.

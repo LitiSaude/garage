@@ -2,7 +2,7 @@
 
 For people who work on `los.web`, `pygeia` and `ehr.api` from Amp. It has three parts:
 
-- **The `pr-review` skill** runs the repository's checks, reviews the diff with a fresh subagent, fixes what it finds, opens the pull request and follows CI until it is green. An engineer merges, and then it deploys to staging and production through bilu. A pull request with a migration goes to someone from tech for review, and its migration and deploy stay with a person.
+- **The `pr-review` skill** runs the repository's checks, reviews the diff with a fresh subagent, fixes what it finds, opens the pull request and follows CI until it is green. A person merges (in `los.web` the one who asked, in `pygeia` and `ehr.api` an engineer), and then it deploys to staging and production through bilu. A pull request with a migration goes to someone from tech for review, and its migration and deploy stay with a person.
 - **A button** above the composer in the Amp web app when the branch has changes. It reads "Review and open PR" until the pull request exists, and "Review" while it is open: that one also handles review comments and red checks, and pushes to the same pull request. Writing "run the pr-review" does the same.
 - **A gate** that blocks `gh pr create` until the current commit has passed the review, and blocks migrations, tunnels to deployed databases, merging, auto-merge, approving a pull request and pushing to `main`. Other repositories are not affected.
 

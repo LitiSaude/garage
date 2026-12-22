@@ -29,6 +29,10 @@ CodeRabbit reviews here. Answer each of its threads inside the thread, starting 
 
 `*/private/db_migrations/versions/**`.
 
+## Merge
+
+Someone from the engineers team.
+
 ## Deploy
 
 Each unit deploys on its own, and the change reaches the units whose folder it touches. When it touches `lib/`, `pyproject.toml`, `poetry.lock` or `iac/`, stop and ask which units to deploy.

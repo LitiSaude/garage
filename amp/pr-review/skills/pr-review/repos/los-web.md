@@ -34,6 +34,10 @@ When the change touches what the app runs, also:
 
 None.
 
+## Merge
+
+The person who asked, once CI is green: no approval is needed. A pull request that touches a `migrations/` folder, a `.sql` file or a `schema.prisma` needs an approval from the engineers team first.
+
 ## Deploy
 
 - Service in bilu: `los`. Paths: the whole repository.
