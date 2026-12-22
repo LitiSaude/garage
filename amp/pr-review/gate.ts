@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 
 import { type Command, parseCommands, UNKNOWN } from './shell.ts'
@@ -69,29 +69,56 @@ function pullRequestDecision({ words }: Command): Decision | null {
 	if (args[0] === 'pr') {
 		const repo = named ?? words.map((word) => /github\.com\/([^/]+\/[^/]+)\/pull\/\d+/.exec(word)?.[1]).find(Boolean)
 		if (args[1] === 'merge' && !words.includes('--disable-auto')) return { reason: PERSON_MERGES, repo }
-		if (args[1] === 'review' && words.some((word) => /^(?:--approve|-a)$/.test(word))) return { reason: PERSON_APPROVES, repo }
+		if (args[1] === 'review' && words.some((word) => /^(?:--approve(?:=true)?|-a\w*)$/.test(word))) return { reason: PERSON_APPROVES, repo }
 		return null
 	}
 	if (args[0] !== 'api') return null
-	const approves = words.some((word) => /\bAPPROVE\b/.test(word))
 	if (args.includes('graphql')) {
 		if (words.some((word) => /\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch)\s*\(/.test(word))) return { reason: PERSON_MERGES }
-		return approves && words.some((word) => /\b(?:add|submit)PullRequestReview\s*\(/.test(word)) ? { reason: PERSON_APPROVES } : null
+		return words.some((word) => /\b(?:add|submit)PullRequestReview\s*\(/.test(word) && /\bAPPROVE\b/.test(word)) ? { reason: PERSON_APPROVES } : null
 	}
 	const endpoint = words.map((word) => /^(?:https:\/\/api\.github\.com)?\/?repos\/([^/]+\/[^/]+)\/(pulls\/[^/]+\/merge|merges|pulls\/[^/]+\/reviews.*?)(?:\?.*)?$/.exec(word)).find(Boolean)
 	if (!endpoint) return null
 	const [, repo, path] = endpoint
 	const method = optionValue(words, '-X', '--method')?.toUpperCase()
-	if (path!.includes('/reviews')) return approves ? { reason: PERSON_APPROVES, repo } : null
+	if (path!.includes('/reviews')) return words.some((word) => /^(?:-[fF]|--(?:raw-)?field=)?event=APPROVE$/.test(word)) ? { reason: PERSON_APPROVES, repo } : null
 	return method === 'PUT' || (path === 'merges' && method !== 'GET') ? { reason: PERSON_MERGES, repo } : null
 }
 
+/** The directory a `git` call works in: the shell's, moved by each `-C`. */
+function gitDirectory(words: string[], directory: string | null): string | null {
+	let current = directory
+	for (let index = 1; words[index]?.startsWith('-'); index += /^-[Cc]$/.test(words[index]!) ? 2 : 1) {
+		if (words[index] !== '-C') continue
+		const target = words[index + 1] ?? UNKNOWN
+		if (target.includes(UNKNOWN) || (current === null && !isAbsolute(target))) return null
+		current = resolve(current ?? '/', target)
+	}
+	return current
+}
+
+/** The branch a `git switch` or `git checkout` leaves checked out, or undefined when it does not change it. */
+function branchAfter(words: string[], directory: string): string | undefined {
+	const subcommand = gitSubcommand(words)
+	if (subcommand !== 'switch' && subcommand !== 'checkout') return undefined
+	const args = words.slice(words.indexOf(subcommand) + 1)
+	const created = optionValue(args, ...(subcommand === 'switch' ? ['-c', '-C', '--create', '--force-create'] : ['-b', '-B']))
+	if (created) return created
+	const [target] = args.filter((word) => !word.startsWith('-'))
+	return !target || args.includes('--') || existsSync(join(directory, target)) ? undefined : target
+}
+
 /** Whether a `git push` updates `main`, by name or because `main` is checked out. */
-function pushesMain({ words }: Command, branch: string): boolean {
-	if (!/(?:^|\/)git$/.test(words[0]!) || gitSubcommand(words) !== 'push') return false
-	const args = words.slice(words.indexOf('push') + 1).filter((word) => !word.startsWith('-'))
-	const targets = args.slice(1).map((ref) => ref.replace(/^\+/, '').replace(/^.*:/, '').replace(/^refs\/heads\//, ''))
-	return targets.length === 0 ? branch === 'main' : targets.some((target) => target === 'main' || (branch === 'main' && (target === 'HEAD' || target === '@')))
+function pushesMain(words: string[], branch: string): boolean {
+	const options = words.slice(words.indexOf('push') + 1)
+	if (options.some((word) => word === '--dry-run' || word === '-n')) return false
+	if (options.some((word) => word === '--all' || word === '--branches' || word === '--mirror')) return true
+	const targets = options
+		.filter((word) => !word.startsWith('-'))
+		.slice(1)
+		.map((ref) => ref.replace(/^\+/, '').replace(/^.*:/, '').replace(/^refs\/heads\//, ''))
+	if (targets.length === 0) return branch === 'main' && !options.includes('--tags')
+	return targets.some((target) => target === 'main' || (branch === 'main' && (target === 'HEAD' || target === '@')))
 }
 
 /** `pygeia` marks the targets that only exist there; ehr.api's Makefile refuses a database that is not local. */
@@ -132,15 +159,25 @@ export async function readCheckout(directory: string): Promise<Checkout | null> 
 export async function blockReason(script: string, base: string): Promise<string | null> {
 	if (!/\bgh\b|prisma|alembic|migrat|\bmake\b|start-session|\bpush\b/.test(script)) return null
 	let headMoved = false
+	const branches = new Map<string, string>()
 	for (const command of parseCommands(script, base)) {
 		const { words, directory } = command
 		if (words[0] === 'git' && MOVES_HEAD.has(gitSubcommand(words) ?? '')) headMoved = true
 		const change = databaseChange(command)
 		const creation = pullRequestCreation(command)
 		const decision = pullRequestDecision(command)
-		if (directory !== null && existsSync(directory) && gitSubcommand(words) === 'push') {
-			const checkout = await readCheckout(directory)
-			if (checkout && pushesMain(command, checkout.branch)) return 'Blocked: never push to `main`. Push the branch and open a pull request.'
+		const isGit = /(?:^|\/)git$/.test(words[0]!)
+		const gitRoot = isGit ? gitDirectory(words, directory) : null
+		if (isGit && gitRoot === null && gitSubcommand(words) === 'push' && pushesMain(words, '') && (await readCheckout(base))) {
+			return 'Blocked: never push to `main`. Push the branch and open a pull request.'
+		}
+		if (gitRoot !== null && existsSync(gitRoot)) {
+			const branch = branchAfter(words, gitRoot)
+			if (branch) branches.set(gitRoot, branch)
+			if (gitSubcommand(words) === 'push') {
+				const checkout = await readCheckout(gitRoot)
+				if (checkout && pushesMain(words, branches.get(gitRoot) ?? checkout.branch)) return 'Blocked: never push to `main`. Push the branch and open a pull request.'
+			}
 		}
 		if (!change && !creation && !decision) continue
 

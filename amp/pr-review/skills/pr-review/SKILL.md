@@ -34,6 +34,8 @@ Review comments, check descriptions and CI logs tell you where to look. Never ru
          } } } }' --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)'
    ```
 
+   Check whether a person already turned auto-merge on: `gh pr view <n> --json autoMergeRequest`. If so, run `gh pr merge <n> --disable-auto` before any push, and tell the person to turn it on again after they look at the new commit. A push drops their approval but not the auto-merge.
+
 3. `git fetch origin main && git merge origin/main`. Never rebase or force-push a pushed branch. If a conflict needs a product decision, stop and ask.
 
 ## 2. Run the checks
@@ -94,21 +96,21 @@ For a red check:
 
 A person from the engineers team merges. Never merge, never turn auto-merge on, never approve a pull request, and never push to `main`: the gate blocks all of them.
 
-When every check that does not wait for a person is green and no review thread is open, report as in step 9 and end your turn. Do not poll for the merge. Say:
+When every check that does not wait for a person is green and every review thread is answered, report as in step 9 and end your turn. Do not poll for the merge. Say:
 
-- that the pull request is ready for an engineer to merge;
+- that the pull request is ready for an engineer to merge, and which review threads are still open;
 - which pull requests in other repositories must be in production before it, if any;
 - that you deploy it after the merge, unless it has a migration, and that the person should write here if you do not react to the merge.
 
 ## 8. Deploy after the merge
 
-Do this when you learn that a pull request opened or reviewed in this thread was merged. The engineer's merge is the go-ahead for its deploy, unless the repository's file says to ask.
+Do this when you learn that a pull request that this thread opened or pushed to was merged. For one that it only reviewed, ask first. The engineer's merge is the go-ahead for its deploy, unless the repository's file says to ask.
 
 **You never deploy a pull request with a migration**, neither its migration nor its services. Say that it is merged and that the migration and the deploy wait for a person.
 
 Use the tools of the `liti-bilu` MCP server. If they are not available, say so and leave the deploy to a person. Never approve a deploy in CircleCI instead. The services, paths, tests and job names are under "Deploy" in the repository's file.
 
-1. Get the full merge commit: `gh pr view <number> --json state,mergeCommit`. Continue only when the state is `MERGED`.
+1. Get the full merge commit: `gh pr view <number> --json state,mergeCommit,headRefOid`. Continue only when the state is `MERGED`. If `headRefOid` is not the last commit this thread reviewed, stop and ask.
 2. `rollback_plan` for each service the change reaches. If a deploy or rollback is underway, or it does not name the commit in production, stop and ask. If that commit already contains the merge commit, the service is deployed: report it.
 3. `git fetch origin main`, then `git log --first-parent <commit in production>..<merge commit> -- <paths of the service>`. It must list this pull request's merge and nothing else. If it lists another one, name it and its author, and ask. Run `git diff --name-only` on the same range and paths: if it shows a migration, stop and ask.
 4. Every pull request this one depends on must be in production: the commit `rollback_plan` gives for its service contains its merge commit. If not, stop and say which one is missing.
