@@ -19,7 +19,7 @@ for s in ../private/scripts/cicd/code_review_*.sh; do bash "$s" || echo "FAILED 
 When the change touches what the app runs, also:
 
 1. Follow the `verify` skill: `pnpm verify:smoke`, then exercise the change itself.
-2. Open the changed screen at **1366, 1280, 1093, 1024 and 768px**. At each width, read from the page that no text is cut or hidden, nothing overlaps and nothing overflows. Do it in every state the change affects: normal, empty, loading, failed save, long content.
+2. Open the changed screen at **1366, 1280, 1093, 1024 and 768px**. At each width, read from the page that no text is cut or hidden, nothing overlaps and nothing overflows, except where the design truncates or scrolls on purpose. Do it in every state the change affects: normal, empty, loading, failed save, long content.
 3. Collect the evidence with the `evidence` skill. Publish it once the pull request exists, because it needs the number. If publishing fails, say so in the pull request.
 
 ## Look for
